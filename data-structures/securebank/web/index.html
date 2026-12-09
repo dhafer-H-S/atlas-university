@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureBank - Transactions and Threat Detection</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #121a2e; --panel2: #182239; --line: #26324d;
+    --text: #e7ecf6; --muted: #93a1bd; --ok: #2fd6a7; --flag: #f4b342; --block: #f2546b; --info: #6c9cff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .logo { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, var(--ok), var(--info)); display: grid; place-items: center; font-weight: 800; color: #08111f; }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: .2px; }
+  .brand p { margin: 0; color: var(--muted); font-size: 12px; }
+  .stats { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 86px; }
+  .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
+  nav { display: flex; gap: 4px; padding: 10px 24px 0; border-bottom: 1px solid var(--line); }
+  nav button { background: none; border: 0; color: var(--muted); padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--text); border-bottom-color: var(--ok); }
+  main { padding: 18px 24px 40px; }
+  .tab { display: none; }
+  .tab.active { display: grid; gap: 16px; }
+  #tab-ops { grid-template-columns: 300px minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  #tab-map { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+  #tab-ds, #tab-perf { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 1100px) { #tab-ops, #tab-map, #tab-ds, #tab-perf { grid-template-columns: 1fr; } }
+  .col { display: grid; gap: 16px; align-content: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h2 { margin: 0 0 4px; font-size: 15px; }
+  .card .sub { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #22304f; color: #b9c8ea; white-space: nowrap; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  input, select, textarea { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }
+  input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+  input:disabled { opacity: .35; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .btn { border: 1px solid var(--line); background: var(--panel2); color: var(--text); padding: 8px 12px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+  .btn:hover { border-color: #3a4a70; }
+  .btn.primary { background: var(--ok); color: #06201a; border-color: var(--ok); }
+  .btn.danger { color: var(--block); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .err { color: var(--block); font-size: 12px; min-height: 18px; margin-top: 6px; }
+  .msg { color: var(--muted); font-size: 12px; min-height: 18px; margin-top: 8px; }
+  .slots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .slot { position: relative; border: 1px dashed var(--line); border-radius: 8px; padding: 16px 4px 18px; text-align: center; min-height: 72px; }
+  .slot.full { border-style: solid; background: var(--panel2); }
+  .slot .idx { position: absolute; top: 2px; left: 6px; font-size: 10px; color: var(--muted); }
+  .slot b { display: block; font-family: var(--mono); font-size: 12px; }
+  .slot small { color: var(--muted); font-size: 10.5px; }
+  .slot .ptr { position: absolute; bottom: 2px; left: 0; right: 0; font-size: 10px; font-weight: 700; color: var(--info); text-transform: uppercase; }
+  .verdict { font-weight: 800; padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+  .v-ALLOW, .v-DONE { background: rgba(47, 214, 167, .15); color: var(--ok); }
+  .v-FLAG, .v-FLAGGED { background: rgba(244, 179, 66, .15); color: var(--flag); }
+  .v-BLOCK, .v-BLOCKED, .v-FAILED { background: rgba(242, 84, 107, .15); color: var(--block); }
+  .v-UNDONE, .v-PENDING { background: #22304f; color: #b9c8ea; }
+  .meter { height: 8px; background: var(--panel2); border-radius: 99px; overflow: hidden; margin: 8px 0; }
+  .meter i { display: block; height: 100%; }
+  ul.reasons { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+  ul.reasons li { display: flex; gap: 8px; align-items: baseline; }
+  ul.reasons .pts { font-family: var(--mono); color: var(--flag); min-width: 38px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .list { display: grid; gap: 6px; max-height: 360px; overflow: auto; }
+  .item { background: var(--panel2); border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; }
+  .item .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .item small { color: var(--muted); }
+  .empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+  svg text { fill: var(--text); font-size: 12px; font-family: var(--mono); }
+  .node { cursor: pointer; }
+  .node:hover circle { stroke-width: 3; }
+  .buckets { display: grid; gap: 4px; font-family: var(--mono); font-size: 12px; }
+  .bucket { display: flex; gap: 6px; align-items: center; min-height: 24px; }
+  .bucket .i { color: var(--muted); width: 34px; text-align: right; }
+  .chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+  .arrow { color: var(--muted); }
+  .bar { height: 12px; border-radius: 4px; min-width: 2px; }
+  .trace { font-family: var(--mono); font-size: 15px; letter-spacing: 1px; margin-top: 10px; word-break: break-all; }
+  .trace .hit { color: var(--ok); text-decoration: underline; }
+  .trace .stop { color: var(--block); }
+  .trace .rest { color: var(--muted); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" aria-hidden="true">SB</div>
+  <div class="brand">
+    <h1>SecureBank</h1>
+    <p>Transaction processing with built-in cyberattack detection, Data Structures project, Section 2 Group 2</p>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+<nav role="tablist">
+  <button class="active" data-tab="ops">Operations</button>
+  <button data-tab="map">Threat map</button>
+  <button data-tab="ds">Inside the structures</button>
+  <button data-tab="perf">Performance</button>
+</nav>
+<main>
+  <section class="tab active" id="tab-ops">
+    <div class="col">
+      <form class="card" id="req-form" autocomplete="off">
+        <h2>New request</h2>
+        <p class="sub">Goes to the back of the queue: <span class="tag">Queue.enqueue O(1)</span></p>
+        <label for="f-type">Type</label>
+        <select id="f-type" name="type">
+          <option value="TRANSFER">Transfer</option>
+          <option value="DEPOSIT">Deposit</option>
+          <option value="WITHDRAW">Withdraw</option>
+        </select>
+        <label for="f-from">From account</label>
+        <input id="f-from" name="from" list="acct-list" class="mono" value="ACC-1001">
+        <label for="f-to">To account</label>
+        <input id="f-to" name="to" list="acct-list" class="mono" value="ACC-1002">
+        <label for="f-amount">Amount (TRY)</label>
+        <input id="f-amount" name="amount" type="number" min="1" step="1" value="250">
+        <label for="f-ip">Client IP address</label>
+        <input id="f-ip" name="ip" class="mono" value="88.241.17.32">
+        <label for="f-memo">Memo</label>
+        <input id="f-memo" name="memo" value="Books">
+        <datalist id="acct-list"></datalist>
+        <div class="row" style="margin-top:12px"><button class="btn primary" type="submit">Add to queue</button></div>
+        <div class="err" id="form-error" role="alert"></div>
+      </form>
+      <div class="card">
+        <h2>Scenarios</h2>
+        <p class="sub">Fill the queue with ready-made requests, then process them.</p>
+        <div class="row">
+          <button class="btn" id="sc-normal">Normal day (6)</button>
+          <button class="btn" id="sc-attack">Attack wave (10)</button>
+          <button class="btn danger" id="sc-reset">Reset</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Risk rules</h2>
+        <p class="sub">Score 70 or more: BLOCK. 40 to 69: FLAG (applied, analyst alerted).</p>
+        <table>
+          <tr><td>IP in blocked range</td><td class="num">+100</td><td><span class="tag">Trie</span></td></tr>
+          <tr><td>Attack pattern in memo</td><td class="num">+80</td><td><span class="tag">Trie</span></td></tr>
+          <tr><td>More than 5 requests in 10 s</td><td class="num">+40</td><td><span class="tag">Queue</span></td></tr>
+          <tr><td>IP touches 3+ accounts</td><td class="num">+40</td><td><span class="tag">Graph</span></td></tr>
+          <tr><td>Amount 10,000 or more</td><td class="num">+20</td><td><span class="tag">Rule</span></td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h2>Pending requests</h2>
+        <p class="sub">Circular array queue: first in, first out. It doubles when full.</p>
+        <div class="slots" id="slots"></div>
+        <div class="msg mono" id="q-info"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="b-next">Process next</button>
+          <button class="btn" id="b-all">Process all</button>
+        </div>
+      </div>
+      <div class="card" id="decision"></div>
+      <div class="card">
+        <h2>History stack</h2>
+        <p class="sub">Applied transactions, newest on top. <span class="tag">Stack.pop O(1)</span></p>
+        <div class="row"><button class="btn" id="b-undo">Undo last</button></div>
+        <div class="msg" id="undo-msg" role="status"></div>
+        <div class="list" id="stack"></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h2>Alerts</h2>
+        <p class="sub">Blocked and flagged requests, newest first.</p>
+        <div class="list" id="alerts"></div>
+      </div>
+      <div class="card">
+        <h2>Accounts</h2>
+        <p class="sub">Stored in a hash table. <span class="tag">HashTable.get O(1)</span></p>
+        <table><thead><tr><th>Account</th><th>Owner</th><th class="num">Bucket</th><th class="num">Balance</th></tr></thead><tbody id="accounts"></tbody></table>
+      </div>
+      <div class="card">
+        <h2>Processed</h2>
+        <div class="list" id="done"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-map">
+    <div class="card">
+      <h2>Who touched which account</h2>
+      <p class="sub">Graph with adjacency lists. IPs on the left, accounts on the right, transfers as arcs. Click any node to run a breadth-first search from it.</p>
+      <div id="graph"></div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--ok)"></i>clean IP</span>
+        <span><i class="dot" style="background:var(--flag)"></i>flagged</span>
+        <span><i class="dot" style="background:var(--block)"></i>blocked or blacklisted</span>
+        <span><i class="dot" style="background:var(--info)"></i>account</span>
+      </div>
+      <div class="msg" id="bfs-msg" role="status"></div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h2>IP lookup in the blacklist trie</h2>
+        <p class="sub">Walks one character per step. Cost depends on the IP length, not on how many ranges are blocked.</p>
+        <input id="trie-ip" class="mono" value="203.0.113.50" aria-label="IP to check">
+        <div class="trace" id="trie-trace"></div>
+        <div class="msg" id="trie-msg" role="status"></div>
+      </div>
+      <div class="card">
+        <h2>Attack pattern scan</h2>
+        <p class="sub">Same Trie class, printable-ASCII alphabet, tried from every position of the text.</p>
+        <input id="sig-text" value="invoice' OR 1=1 --" aria-label="Text to scan">
+        <div class="msg" id="sig-msg" role="status"></div>
+      </div>
+      <div class="card">
+        <h2>IP activity</h2>
+        <p class="sub">Hash table: IP to request counters and its 10-second window queue.</p>
+        <table><thead><tr><th>IP</th><th class="num">Req.</th><th class="num">Accts</th><th>Status</th></tr></thead><tbody id="ips"></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-ds">
+    <div class="card">
+      <h2>Accounts hash table</h2>
+      <p class="sub" id="acct-ht-info"></p>
+      <div class="buckets" id="acct-buckets"></div>
+    </div>
+    <div class="card">
+      <h2>IP statistics hash table</h2>
+      <p class="sub" id="ip-ht-info"></p>
+      <div class="buckets" id="ip-buckets"></div>
+    </div>
+    <div class="card">
+      <h2>Tries</h2>
+      <div id="trie-info"></div>
+    </div>
+    <div class="card">
+      <h2>Complexity</h2>
+      <table>
+        <thead><tr><th>Operation</th><th>Structure</th><th>Time</th></tr></thead>
+        <tbody>
+          <tr><td>Add request / take oldest</td><td>Queue (circular array)</td><td class="mono">O(1) amortized</td></tr>
+          <tr><td>Record / undo transaction</td><td>Stack (linked list)</td><td class="mono">O(1)</td></tr>
+          <tr><td>Find account or IP stats</td><td>Hash table (chaining)</td><td class="mono">O(1) average, O(n) worst</td></tr>
+          <tr><td>Check IP against blacklist</td><td>Trie</td><td class="mono">O(L), L &le; 16 chars</td></tr>
+          <tr><td>Scan memo for attack patterns</td><td>Trie</td><td class="mono">O(n &middot; m)</td></tr>
+          <tr><td>Accounts touched by an IP</td><td>Graph degree</td><td class="mono">O(1)</td></tr>
+          <tr><td>Everything linked to an attacker</td><td>Graph BFS</td><td class="mono">O(V + E)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-perf">
+    <div class="card" style="grid-column: 1 / -1">
+      <h2>Performance comparison</h2>
+      <p class="sub">Each test runs the same lookups twice: once with our structure, once with a plain linear scan. Times are measured in this browser now and vary by machine.</p>
+      <div class="row"><button class="btn primary" id="b-bench">Run benchmark</button><span class="msg" id="bench-msg"></span></div>
+    </div>
+    <div class="card"><h2>Find an account by ID</h2><p class="sub">Hash table vs scanning an array of accounts.</p><div id="bench-acct"></div></div>
+    <div class="card"><h2>Is this IP blacklisted?</h2><p class="sub">Trie vs testing every blocked range with startsWith.</p><div id="bench-trie"></div></div>
+  </section>
+</main>
+<script src="ds.js"></script>
+<script src="engine.js"></script>
+<script src="bench.js"></script>
+<script src="app.js"></script>
+<script src="uitest.js"></script>
+</body>
+</html>
